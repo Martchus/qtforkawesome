@@ -71,23 +71,46 @@ else ()
 endif ()
 list(APPEND RES_FILES "${RES_FILE_PATH}")
 
+# compatible icons.yml
+set(COMPATIBLE_ICONS_YML
+    1e588fc6c93737add8443a98d2bbd6b75537d173da6b613e37aaff3fc1f80c92 # last commit before repo was archived (28e6971)
+    7988d7b41d3f15fd98e0cb8e71d09105df628741396c3cd9979e07cb1abb54b0 # latest release (v1.2.0)
+)
+
 # create rule for generating header file
-find_program(PERL_BIN perl)
-if (NOT PERL_BIN)
-    message(FATAL_ERROR "Unable to find Perl, set PERL_BIN to the path of Perl's executable.")
-endif ()
 set(GENERATED_HEADERS_PATH "${CMAKE_CURRENT_BINARY_DIR}/headers")
 set(ICONS_HEADER_FILE "${GENERATED_HEADERS_PATH}/private/icons.h")
 set(ID_MAPPING_HEADER_FILE "${GENERATED_HEADERS_PATH}/private/idmapping.h")
 file(MAKE_DIRECTORY "${GENERATED_HEADERS_PATH}/private")
 list(APPEND SRC_FILES "${ICONS_HEADER_FILE}" "${ID_MAPPING_HEADER_FILE}")
 set(META_TIDY_EXCLUDE_REGEX ".*/headers/private.*")
-add_custom_command(
-    OUTPUT "${ICONS_HEADER_FILE}" "${ID_MAPPING_HEADER_FILE}"
-    COMMAND "${PERL_BIN}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/yaml2enum.pl" "${FORK_AWESOME_ICON_DEFINITIONS}"
-            "${ICONS_HEADER_FILE}" "${ID_MAPPING_HEADER_FILE}"
-    DEPENDS "${FORK_AWESOME_ICON_DEFINITIONS}"
-    COMMENT "Icon header")
+
+file(SHA256 "${FORK_AWESOME_ICON_DEFINITIONS}" ICONS_YML_HASH)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FORK_AWESOME_ICON_DEFINITIONS}")
+if (ICONS_YML_HASH IN_LIST COMPATIBLE_ICONS_YML)
+    message(STATUS "Using pre-generated headers for icons.yml (checksum ${ICONS_YML_HASH})")
+    add_custom_command(
+        OUTPUT "${ICONS_HEADER_FILE}" "${ID_MAPPING_HEADER_FILE}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/pre-generated/icons.h"
+                "${ICONS_HEADER_FILE}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/pre-generated/idmapping.h"
+                "${ID_MAPPING_HEADER_FILE}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pre-generated/icons.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/pre-generated/idmapping.h"
+        COMMENT "Copying pre-generated icon headers")
+else ()
+    message(STATUS "icons.yml checksum (${ICONS_YML_HASH}) does not match pre-generated headers, generating headers using Perl")
+    find_program(PERL_BIN perl)
+    if (NOT PERL_BIN)
+        message(FATAL_ERROR "Unable to find Perl, set PERL_BIN to the path of Perl's executable.")
+    endif ()
+    add_custom_command(
+        OUTPUT "${ICONS_HEADER_FILE}" "${ID_MAPPING_HEADER_FILE}"
+        COMMAND "${PERL_BIN}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/yaml2enum.pl" "${FORK_AWESOME_ICON_DEFINITIONS}"
+                "${ICONS_HEADER_FILE}" "${ID_MAPPING_HEADER_FILE}"
+        DEPENDS "${FORK_AWESOME_ICON_DEFINITIONS}"
+        COMMENT "Icon header")
+endif ()
 
 # exclude generated files from being processed by Qt's tools (see CMP0071)
 if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.8")
